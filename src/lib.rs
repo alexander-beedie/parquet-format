@@ -56,6 +56,7 @@ mod tests {
                             min_value: Some(vec![]),
                             is_max_value_exact: None,
                             is_min_value_exact: None,
+                            nan_count: Some(0),
                         }),
                         encoding_stats: Some(vec![PageEncodingStats {
                             page_type: PageType::DATA_PAGE,
@@ -144,6 +145,7 @@ mod tests {
                     min_value: Some(vec![]),
                     is_max_value_exact: None,
                     is_min_value_exact: None,
+                    nan_count: Some(0),
                 }),
             }),
             index_page_header: Some(IndexPageHeader {}),
@@ -169,6 +171,7 @@ mod tests {
                     min_value: Some(vec![]),
                     is_max_value_exact: None,
                     is_min_value_exact: None,
+                    nan_count: Some(0),
                 }),
             }),
         }

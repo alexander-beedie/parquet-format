@@ -1095,10 +1095,14 @@ pub struct Statistics {
     pub is_max_value_exact: Option<bool>,
     /// If true, min_value is the actual minimum value for a column
     pub is_min_value_exact: Option<bool>,
+    /// Count of NaN values in the column; only present if physical type
+    /// is FLOAT or DOUBLE, or logical type is FLOAT16. If this field is
+    /// not present, readers must assume that NaNs may exist.
+    pub nan_count: Option<i64>,
 }
 
 impl Statistics {
-    pub fn new<F1, F2, F3, F4, F5, F6, F7, F8>(
+    pub fn new<F1, F2, F3, F4, F5, F6, F7, F8, F9>(
         max: F1,
         min: F2,
         null_count: F3,
@@ -1107,6 +1111,7 @@ impl Statistics {
         min_value: F6,
         is_max_value_exact: F7,
         is_min_value_exact: F8,
+        nan_count: F9,
     ) -> Statistics
     where
         F1: Into<Option<Vec<u8>>>,
@@ -1117,6 +1122,7 @@ impl Statistics {
         F6: Into<Option<Vec<u8>>>,
         F7: Into<Option<bool>>,
         F8: Into<Option<bool>>,
+        F9: Into<Option<i64>>,
     {
         Statistics {
             max: max.into(),
@@ -1127,6 +1133,7 @@ impl Statistics {
             min_value: min_value.into(),
             is_max_value_exact: is_max_value_exact.into(),
             is_min_value_exact: is_min_value_exact.into(),
+            nan_count: nan_count.into(),
         }
     }
 
@@ -1203,6 +1210,12 @@ impl Statistics {
             written += o_prot.write_bool(fld_var)?;
             written += o_prot.write_field_end()?;
         }
+        if let Some(fld_var) = self.nan_count {
+            written +=
+                o_prot.write_field_begin(&TFieldIdentifier::new("nan_count", TType::I64, 9))?;
+            written += o_prot.write_i64(fld_var)?;
+            written += o_prot.write_field_end()?;
+        }
         written += o_prot.write_field_stop()?;
         written += o_prot.write_struct_end()?;
         Ok(written)
@@ -1271,6 +1284,13 @@ impl Statistics {
             written += o_prot.write_bool(fld_var).await?;
             written += o_prot.write_field_end()?;
         }
+        if let Some(fld_var) = self.nan_count {
+            written += o_prot
+                .write_field_begin(&TFieldIdentifier::new("nan_count", TType::I64, 9))
+                .await?;
+            written += o_prot.write_i64(fld_var).await?;
+            written += o_prot.write_field_end()?;
+        }
         written += o_prot.write_field_stop().await?;
         written += o_prot.write_struct_end()?;
         Ok(written)
@@ -1288,6 +1308,7 @@ impl ReadThrift for Statistics {
         let mut f_6: Option<Vec<u8>> = None;
         let mut f_7: Option<bool> = None;
         let mut f_8: Option<bool> = None;
+        let mut f_9: Option<i64> = None;
         loop {
             let field_ident = i_prot.read_field_begin()?;
             if field_ident.field_type == TType::Stop {
@@ -1327,6 +1348,10 @@ impl ReadThrift for Statistics {
                     let val = i_prot.read_bool()?;
                     f_8 = Some(val);
                 }
+                9 => {
+                    let val = i_prot.read_i64()?;
+                    f_9 = Some(val);
+                }
                 _ => {
                     i_prot.skip(field_ident.field_type)?;
                 }
@@ -1343,6 +1368,7 @@ impl ReadThrift for Statistics {
             min_value: f_6,
             is_max_value_exact: f_7,
             is_min_value_exact: f_8,
+            nan_count: f_9,
         };
         Ok(ret)
     }
@@ -1363,6 +1389,7 @@ impl AsyncReadThrift for Statistics {
         let mut f_6: Option<Vec<u8>> = None;
         let mut f_7: Option<bool> = None;
         let mut f_8: Option<bool> = None;
+        let mut f_9: Option<i64> = None;
         loop {
             let field_ident = i_prot.read_field_begin().await?;
             if field_ident.field_type == TType::Stop {
@@ -1402,6 +1429,10 @@ impl AsyncReadThrift for Statistics {
                     let val = i_prot.read_bool().await?;
                     f_8 = Some(val);
                 }
+                9 => {
+                    let val = i_prot.read_i64().await?;
+                    f_9 = Some(val);
+                }
                 _ => {
                     i_prot.skip(field_ident.field_type).await?;
                 }
@@ -1418,6 +1449,7 @@ impl AsyncReadThrift for Statistics {
             min_value: f_6,
             is_max_value_exact: f_7,
             is_min_value_exact: f_8,
+            nan_count: f_9,
         };
         Ok(ret)
     }
@@ -9895,15 +9927,18 @@ pub struct ColumnIndex {
     /// Element 0 is the first element of the histogram for the first page.
     /// Element (max_repetition_level + 1) is the first element of the histogram
     /// for the second page.
-    ///
     pub repetition_level_histograms: Option<Vec<i64>>,
     /// Same as repetition_level_histograms except for definitions levels.
-    ///
     pub definition_level_histograms: Option<Vec<i64>>,
+    /// A list containing the number of NaN values for each page. Only present
+    /// for columns of physical type FLOAT or DOUBLE, or logical type FLOAT16.
+    /// If this field is not found, readers should assume NaN values can be
+    /// present in any page.
+    pub nan_counts: Option<Vec<i64>>,
 }
 
 impl ColumnIndex {
-    pub fn new<F5, F6, F7>(
+    pub fn new<F5, F6, F7, F8>(
         null_pages: Vec<bool>,
         min_values: Vec<Vec<u8>>,
         max_values: Vec<Vec<u8>>,
@@ -9911,11 +9946,13 @@ impl ColumnIndex {
         null_counts: F5,
         repetition_level_histograms: F6,
         definition_level_histograms: F7,
+        nan_counts: F8,
     ) -> ColumnIndex
     where
         F5: Into<Option<Vec<i64>>>,
         F6: Into<Option<Vec<i64>>>,
         F7: Into<Option<Vec<i64>>>,
+        F8: Into<Option<Vec<i64>>>,
     {
         ColumnIndex {
             null_pages,
@@ -9925,6 +9962,7 @@ impl ColumnIndex {
             null_counts: null_counts.into(),
             repetition_level_histograms: repetition_level_histograms.into(),
             definition_level_histograms: definition_level_histograms.into(),
+            nan_counts: nan_counts.into(),
         }
     }
 
@@ -10014,6 +10052,17 @@ impl ColumnIndex {
                 TType::List,
                 7,
             ))?;
+            written += o_prot
+                .write_list_begin(&TListIdentifier::new(TType::I64, fld_var.len().try_into()?))?;
+            for e in fld_var {
+                written += o_prot.write_i64(*e)?;
+            }
+            written += o_prot.write_list_end()?;
+            written += o_prot.write_field_end()?;
+        }
+        if let Some(ref fld_var) = self.nan_counts {
+            written +=
+                o_prot.write_field_begin(&TFieldIdentifier::new("nan_counts", TType::List, 8))?;
             written += o_prot
                 .write_list_begin(&TListIdentifier::new(TType::I64, fld_var.len().try_into()?))?;
             for e in fld_var {
@@ -10131,6 +10180,19 @@ impl ColumnIndex {
             written += o_prot.write_list_end().await?;
             written += o_prot.write_field_end()?;
         }
+        if let Some(ref fld_var) = self.nan_counts {
+            written += o_prot
+                .write_field_begin(&TFieldIdentifier::new("nan_counts", TType::List, 8))
+                .await?;
+            written += o_prot
+                .write_list_begin(&TListIdentifier::new(TType::I64, fld_var.len().try_into()?))
+                .await?;
+            for e in fld_var {
+                written += o_prot.write_i64(*e).await?;
+            }
+            written += o_prot.write_list_end().await?;
+            written += o_prot.write_field_end()?;
+        }
         written += o_prot.write_field_stop().await?;
         written += o_prot.write_struct_end()?;
         Ok(written)
@@ -10147,6 +10209,7 @@ impl ReadThrift for ColumnIndex {
         let mut f_5: Option<Vec<i64>> = None;
         let mut f_6: Option<Vec<i64>> = None;
         let mut f_7: Option<Vec<i64>> = None;
+        let mut f_8: Option<Vec<i64>> = None;
         loop {
             let field_ident = i_prot.read_field_begin()?;
             if field_ident.field_type == TType::Stop {
@@ -10182,6 +10245,10 @@ impl ReadThrift for ColumnIndex {
                     let val = i_prot.read_list()?;
                     f_7 = Some(val);
                 }
+                8 => {
+                    let val = i_prot.read_list()?;
+                    f_8 = Some(val);
+                }
                 _ => {
                     i_prot.skip(field_ident.field_type)?;
                 }
@@ -10205,6 +10272,7 @@ impl ReadThrift for ColumnIndex {
             null_counts: f_5,
             repetition_level_histograms: f_6,
             definition_level_histograms: f_7,
+            nan_counts: f_8,
         };
         Ok(ret)
     }
@@ -10224,6 +10292,7 @@ impl AsyncReadThrift for ColumnIndex {
         let mut f_5: Option<Vec<i64>> = None;
         let mut f_6: Option<Vec<i64>> = None;
         let mut f_7: Option<Vec<i64>> = None;
+        let mut f_8: Option<Vec<i64>> = None;
         loop {
             let field_ident = i_prot.read_field_begin().await?;
             if field_ident.field_type == TType::Stop {
@@ -10259,6 +10328,10 @@ impl AsyncReadThrift for ColumnIndex {
                     let val = i_prot.read_list().await?;
                     f_7 = Some(val);
                 }
+                8 => {
+                    let val = i_prot.read_list().await?;
+                    f_8 = Some(val);
+                }
                 _ => {
                     i_prot.skip(field_ident.field_type).await?;
                 }
@@ -10282,6 +10355,7 @@ impl AsyncReadThrift for ColumnIndex {
             null_counts: f_5,
             repetition_level_histograms: f_6,
             definition_level_histograms: f_7,
+            nan_counts: f_8,
         };
         Ok(ret)
     }
